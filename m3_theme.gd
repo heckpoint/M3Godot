@@ -243,6 +243,10 @@ static func get_inverse_on_surface() -> Color:
 
 static func _compute_on_color(bg: Color, hue: float, is_container: bool = false) -> Color:
 	var luminance = bg.get_luminance()
+	if is_zero_approx(bg.s):
+		# Achromatic surfaces need neutral foregrounds; using the supplied hue
+		# here would turn white/gray themes red or pink.
+		return Color.BLACK if luminance > 0.5 else Color.WHITE
 	if luminance > 0.5:
 		var sat = 0.7 if is_container else 0.5
 		var val = 0.15 if is_container else 0.25
@@ -256,7 +260,7 @@ static func set_primary_seed(seed: Color) -> void:
 	var ref_v = 0.64
 
 	var h = seed.h
-	var s = clamp(seed.s, 0.2, 1.0)
+	var s = 0.0 if is_zero_approx(seed.s) else clamp(seed.s, 0.2, 1.0)
 	var v = clamp(seed.v, 0.3, 0.9)
 
 	# Primary family

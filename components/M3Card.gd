@@ -457,7 +457,8 @@ func m3_get_focus_geometry() -> Dictionary:
 ## out the last page/row so layouts stay even.
 var _is_placeholder: bool = false
 var _placeholder_style: StyleBoxFlat = null
-const PLACEHOLDER_MODULATE := Color(1, 1, 1, 0.2)
+## Placeholder-only opacity, applied before any pagination/page opacity.
+const PLACEHOLDER_OPACITY := 0.45
 ## Uniform scale of the blank placeholder panel within its cell (aspect preserved).
 const PLACEHOLDER_SCALE := 0.85
 
@@ -503,7 +504,7 @@ func _apply_visual_layer_opacity() -> void:
 	var visual_modulate := Color(1.0, 1.0, 1.0, _visual_layer_opacity)
 	var media_modulate := visual_modulate
 	if _is_placeholder:
-		media_modulate.a *= PLACEHOLDER_MODULATE.a
+		media_modulate.a *= PLACEHOLDER_OPACITY
 	if _media_canvas_item.is_valid():
 		RenderingServer.canvas_item_set_modulate(_media_canvas_item, media_modulate)
 	if _visual_bg_canvas_item.is_valid():
@@ -535,8 +536,12 @@ func set_placeholder(value: bool) -> void:
 	_update_visual_items_visibility()
 
 func _get_placeholder_media_color() -> Color:
-	var bg = _cached_stylebox.bg_color if _cached_stylebox else Color(0.15, 0.15, 0.15)
-	return bg.lightened(0.12) if bg.get_luminance() < 0.5 else bg.darkened(0.08)
+	# Do not inherit disabled, hover, frosted, or recycled card state. A direct
+	# theme color keeps every padded placeholder identical across refreshes.
+	var color := M3Theme.get_surface_container_low()
+	color = color.lightened(0.08) if color.get_luminance() < 0.5 else color.darkened(0.06)
+	color.a = 1.0
+	return color
 
 ## Draws a blank rounded media panel for placeholder cards, scaled down
 ## uniformly and centered within the media bounds.
@@ -546,10 +551,8 @@ func _draw_placeholder_media() -> void:
 	var media_size := _media_bounds.size
 	if media_size.x <= 0.0 or media_size.y <= 0.0:
 		return
-	# Placeholder drawing can outlive the Control draw that last configured the
-	# cached stylebox (and backgroundless cards skip that draw entirely). Refresh
-	# it here so recycled placeholders never derive their color from an old theme.
-	_configure_stylebox_for_state()
+	# The color is resolved directly from the active theme above, not from the
+	# cached interactive StyleBox, so recycled placeholders cannot retain it.
 	var panel_size := media_size * PLACEHOLDER_SCALE
 	var panel_offset := (media_size - panel_size) / 2.0
 	if not _placeholder_style:
