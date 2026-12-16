@@ -11,7 +11,7 @@ extends Control
 		if value == icon_name:
 			return
 		icon_name = value
-		visible = not icon_name.is_empty()
+		_update_visibility()
 		queue_redraw()
 
 @export_enum("MaterialIcons", "Emojis", "ControllerIcons")
@@ -20,6 +20,7 @@ var icon_font: String = "MaterialIcons":
 		if value == icon_font:
 			return
 		icon_font = value
+		_update_visibility()
 		queue_redraw()
 
 ## Glyph size relative to the badge diameter. >1.0 crops the icon font's
@@ -30,6 +31,25 @@ func _init():
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
 	visible = not icon_name.is_empty()
+
+func _enter_tree() -> void:
+	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	_update_visibility()
+
+func _exit_tree() -> void:
+	if Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.disconnect(_on_joy_connection_changed)
+
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	_update_visibility()
+
+func _update_visibility() -> void:
+	# Controller prompts are meaningless for mouse/touch-only sessions. Keep
+	# the Control and its allocated size intact so visibility never reflows the
+	# parent button or shifts neighboring toolbar controls.
+	var controller_allowed := icon_font != "ControllerIcons" or not Input.get_connected_joypads().is_empty()
+	visible = not icon_name.is_empty() and controller_allowed
 
 func _draw():
 	if icon_name.is_empty():

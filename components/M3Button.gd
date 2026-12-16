@@ -411,6 +411,13 @@ func _create_badge():
 	_badge2.custom_minimum_size = _badge.custom_minimum_size
 	_badge2.size = _badge.custom_minimum_size
 	add_child(_badge2)
+	# A ControllerIcons badge can become visible after a hot-plug event. Its
+	# initial hidden layout pass intentionally skipped positioning, so recompute
+	# both badge anchors whenever either visibility changes.
+	if not _badge.visibility_changed.is_connected(_update_badge_position):
+		_badge.visibility_changed.connect(_update_badge_position)
+	if not _badge2.visibility_changed.is_connected(_update_badge_position):
+		_badge2.visibility_changed.connect(_update_badge_position)
 
 func _update_badge():
 	if not _badge:

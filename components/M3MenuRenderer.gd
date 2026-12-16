@@ -79,6 +79,7 @@ var _submenu_rect: Rect2 = Rect2()
 ## window so that gesture can't instantly self-dismiss the menu.
 var _opened_msec: int = 0
 const OPEN_DISMISS_GRACE_MS: int = 400
+var _activated_this_open: bool = false
 ## Rect to cover when no submenu position fits on screen (small-screen
 ## fallback): the parent menu's rect, supplied by M3Menu.
 var _cover_rect: Rect2 = Rect2()
@@ -175,6 +176,7 @@ func popup(items: Array[M3MenuItem], anchor: Control, variant: ColorVariant = Co
 	_update_appearance()
 	_calculate_size_and_position()
 	_opened_msec = Time.get_ticks_msec()
+	_activated_this_open = false
 	
 	visible = true
 
@@ -221,6 +223,7 @@ func _animate_popup() -> void:
 		_popup_tween.tween_property(node, "modulate:a", 1.0, M3Motion.OVERLAY * 0.6).set_delay(M3Motion.ITEM_STAGGER * i)
 
 func dismiss():
+	print("[RatioDiag] renderer dismiss (activated_this_open=%s)" % _activated_this_open)
 	visible = false
 	dismissed.emit()
 
@@ -536,7 +539,7 @@ func _create_interactable_node(item: M3MenuItem, index: int, height: float) -> B
 	
 	# Connect Button signals
 	if not item.disabled:
-		node.pressed.connect(_activate_item.bind(index))
+		node.pressed.connect(_on_item_node_pressed.bind(index))
 		node.focus_entered.connect(_on_item_focus_entered.bind(index))
 		node.focus_exited.connect(_on_item_focus_exited.bind(index))
 		node.mouse_entered.connect(_on_item_mouse_entered.bind(index))
@@ -888,8 +891,13 @@ func _activate_focused():
 		return
 	for i in range(_item_nodes.size()):
 		if _item_nodes[i] == focused:
+			print("[RatioDiag] item activate via focus nav index=%d" % i)
 			_activate_item(i)
 			return
+
+func _on_item_node_pressed(index: int) -> void:
+	print("[RatioDiag] item node pressed (mouse/button) index=%d" % index)
+	_activate_item(index)
 
 func _activate_item(index: int):
 	if index < 0 or index >= _menu_items.size():
@@ -916,7 +924,9 @@ func _activate_item(index: int):
 		else:
 			item.checked = not item.checked
 		_update_item_checkmark(index)
-	
+
+	_activated_this_open = true
+	print("[RatioDiag] renderer activate idx=%d text='%s' checkable=%s callback_valid=%s" % [index, item.text, item.checkable, item.callback.is_valid()])
 	if item.callback.is_valid():
 		item.callback.call()
 	
