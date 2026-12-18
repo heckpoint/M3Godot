@@ -1247,6 +1247,8 @@ func _draw_stops():
 
 func _draw_end_indicator():
 	"""Draw end-of-track indicator dot at max value position."""
+	if not show_stops:
+		return
 	# Only skip if a stop is already drawn at the exact end
 	for stop in _get_stop_positions():
 		if is_equal_approx(stop, max_value):

@@ -22,6 +22,21 @@ const _SUPPORTING_SCALE := [
 	{ "threshold_dp": 140.0, "size": 12.0, "weight": "regular" },
 	{ "threshold_dp":   0.0, "size": 11.0, "weight": "medium" },
 ]
+# Height alone makes tall, narrow cards use unnecessarily large text. These
+# caps preserve the existing sizes on ordinary cards while keeping thin layouts
+# readable. Weights continue to come from the height-based specs above.
+const _HEADLINE_WIDTH_SCALE := [
+	{ "threshold_dp": 200.0, "size": 22.0 },
+	{ "threshold_dp": 140.0, "size": 16.0 },
+	{ "threshold_dp": 100.0, "size": 14.0 },
+	{ "threshold_dp":   0.0, "size": 12.0 },
+]
+const _SUPPORTING_WIDTH_SCALE := [
+	{ "threshold_dp": 200.0, "size": 14.0 },
+	{ "threshold_dp": 140.0, "size": 12.0 },
+	{ "threshold_dp": 100.0, "size": 11.0 },
+	{ "threshold_dp":   0.0, "size": 10.0 },
+]
 const ACTIONS_GAP := 8.0
 const LABEL_GAP := 4.0
 const TEXT_SCROLL_SPEED_DP := 36.0
@@ -1212,29 +1227,45 @@ func _draw_default_media():
 func _compute_cover_uv(target_size: Vector2, tex_size: Vector2) -> Dictionary:
 	return MediaContainer.compute_cover_uv(target_size, tex_size)
 
-static func _pick_headline_spec(height_dp: float) -> Dictionary:
+static func _cap_text_size_for_width(size: float, width_dp: float, width_scale: Array) -> float:
+	if width_dp < 0.0:
+		return size
+	for spec in width_scale:
+		if width_dp >= spec.threshold_dp:
+			return minf(size, spec.size)
+	return size
+
+static func _pick_headline_spec(height_dp: float, width_dp: float = -1.0) -> Dictionary:
+	var picked: Dictionary = _HEADLINE_SCALE[-1]
 	for spec in _HEADLINE_SCALE:
 		if height_dp >= spec.threshold_dp:
-			return spec
-	return _HEADLINE_SCALE[-1]
+			picked = spec
+			break
+	picked = picked.duplicate()
+	picked.size = _cap_text_size_for_width(picked.size, width_dp, _HEADLINE_WIDTH_SCALE)
+	return picked
 
-static func _pick_supporting_spec(height_dp: float) -> Dictionary:
+static func _pick_supporting_spec(height_dp: float, width_dp: float = -1.0) -> Dictionary:
+	var picked: Dictionary = _SUPPORTING_SCALE[-1]
 	for spec in _SUPPORTING_SCALE:
 		if height_dp >= spec.threshold_dp:
-			return spec
-	return _SUPPORTING_SCALE[-1]
+			picked = spec
+			break
+	picked = picked.duplicate()
+	picked.size = _cap_text_size_for_width(picked.size, width_dp, _SUPPORTING_WIDTH_SCALE)
+	return picked
 
-static func get_min_text_height_dp(card_height_dp: float, has_headline: bool = true) -> float:
+static func get_min_text_height_dp(card_height_dp: float, has_headline: bool = true, card_width_dp: float = -1.0) -> float:
 	const PAD := 16.0
 	const HALF_PAD := 8.0
 	const LABEL_GAP := 4.0
 	var headline_h = 0.0
 	if has_headline:
-		var headline_spec = _pick_headline_spec(card_height_dp)
+		var headline_spec = _pick_headline_spec(card_height_dp, card_width_dp)
 		headline_h = headline_spec.size
 	if card_height_dp < 100.0:
 		return HALF_PAD + headline_h + PAD
-	var supporting_spec = _pick_supporting_spec(card_height_dp)
+	var supporting_spec = _pick_supporting_spec(card_height_dp, card_width_dp)
 	var supporting_h = supporting_spec.size
 	if has_headline:
 		return HALF_PAD + headline_h + LABEL_GAP + supporting_h + PAD
@@ -1365,9 +1396,10 @@ func _update_text() -> void:
 	var fonts = _cached_fonts
 
 	var height_dp := _get_content_size().y / M3Units.get_scale()
-	var headline_spec := _pick_headline_spec(height_dp).duplicate()
+	var text_width_dp := _text_bounds.size.x / M3Units.get_scale()
+	var headline_spec := _pick_headline_spec(height_dp, text_width_dp)
 	headline_spec.weight = headline_font_weight
-	var supporting_spec := _pick_supporting_spec(height_dp)
+	var supporting_spec := _pick_supporting_spec(height_dp, text_width_dp)
 	var headline_font: Font = fonts.get(headline_spec.weight, fonts["medium"])
 	var supporting_font: Font = fonts[supporting_spec.weight]
 	var headline_size := int(M3Units.dp(headline_spec.size))
@@ -1555,9 +1587,10 @@ func _update_text_labels() -> void:
 	var fonts = _cached_fonts
 	
 	var height_dp := _get_content_size().y / M3Units.get_scale()
-	var headline_spec := _pick_headline_spec(height_dp).duplicate()
+	var text_width_dp := _text_bounds.size.x / M3Units.get_scale()
+	var headline_spec := _pick_headline_spec(height_dp, text_width_dp)
 	headline_spec.weight = headline_font_weight
-	var supporting_spec := _pick_supporting_spec(height_dp)
+	var supporting_spec := _pick_supporting_spec(height_dp, text_width_dp)
 	var font_color := headline_color_override if headline_color_override.a > 0.0 else M3Theme.get_on_surface()
 	var supporting_color := M3Theme.get_on_surface_variant()
 	var h_align := _get_horizontal_alignment()
@@ -1656,6 +1689,11 @@ func set_media_content(content: Control):
 
 func refresh_theme():
 	_cached_fonts = M3Theme.load_fonts()
+	# Font variations are mutated in place by M3Theme, so dictionary equality
+	# cannot detect a cold-boot font swap. Force raw text to rebuild with the
+	# current font metrics and alignment instead of retaining stale draw commands.
+	_applied_headline_size_dp = -1.0
+	_applied_supporting_size_dp = -1.0
 	_update_text()
 	if _is_placeholder:
 		# Raw RenderingServer canvas items do not repaint with queue_redraw().
@@ -1808,7 +1846,7 @@ func _update_media_panel_size(force: bool = false) -> void:
 				var desired_h = card_w / media_aspect_ratio
 				var max_h = card_h
 				if reserve_text_margin:
-					var min_text_h = M3Units.dp(get_min_text_height_dp(card_h / M3Units.get_scale(), not headline.is_empty()))
+					var min_text_h = M3Units.dp(get_min_text_height_dp(card_h / M3Units.get_scale(), not headline.is_empty(), card_w / M3Units.get_scale()))
 					max_h = card_h - min_text_h
 				media_h = clampf(desired_h, M3Units.dp(40.0), maxf(M3Units.dp(40.0), max_h))
 				if desired_h > max_h and max_h > 0:
@@ -1816,7 +1854,7 @@ func _update_media_panel_size(force: bool = false) -> void:
 			else:
 				var min_text_h := 0.0
 				if reserve_text_margin:
-					min_text_h = M3Units.dp(get_min_text_height_dp(card_h / M3Units.get_scale(), not headline.is_empty()))
+					min_text_h = M3Units.dp(get_min_text_height_dp(card_h / M3Units.get_scale(), not headline.is_empty(), card_w / M3Units.get_scale()))
 				media_h = maxf(M3Units.dp(40.0), card_h - min_text_h)
 				if not reserve_text_margin:
 					media_h = card_h
@@ -1829,7 +1867,7 @@ func _update_media_panel_size(force: bool = false) -> void:
 				media_y = text_h
 			elif content_alignment == ContentAlignment.CENTER:
 				if reserve_text_margin:
-					text_h = M3Units.dp(get_min_text_height_dp(card_h / M3Units.get_scale(), not headline.is_empty()))
+					text_h = M3Units.dp(get_min_text_height_dp(card_h / M3Units.get_scale(), not headline.is_empty(), card_w / M3Units.get_scale()))
 					var total_h = media_h + text_h
 					var start_y = (card_h - total_h) / 2.0
 					media_y = start_y
@@ -1966,7 +2004,7 @@ func _update_text_content_sizes() -> void:
 			if not is_equal_approx(_text_content.custom_minimum_size.x, min_text_w):
 				_text_content.custom_minimum_size.x = min_text_w
 	else:
-		var min_text_h = M3Units.dp(get_min_text_height_dp(_get_content_size().y / M3Units.get_scale(), not headline.is_empty()))
+		var min_text_h = M3Units.dp(get_min_text_height_dp(_get_content_size().y / M3Units.get_scale(), not headline.is_empty(), _get_content_size().x / M3Units.get_scale()))
 		if not is_equal_approx(_text_content.custom_minimum_size.y, min_text_h):
 			_text_content.custom_minimum_size.y = min_text_h
 
