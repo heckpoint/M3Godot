@@ -168,9 +168,6 @@ var _just_opened_menu: bool = false  # Set when we emit menu_requested so focus_
 
 func _ready():
 	super._ready()
-	_create_checked_icon()
-	_create_close_icon()
-	_create_trailing_icon()
 	_update_checked_icon()
 	_update_close_icon()
 	_update_trailing_icon()
@@ -202,6 +199,8 @@ func _update_focus_connections():
 			_menu_open_timer = null
 
 func _create_checked_icon():
+	if is_instance_valid(_checked_icon_node):
+		return
 	_checked_icon_node = FontIcon.new()
 	_checked_icon_node.visible = false
 	_checked_icon_node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -214,6 +213,8 @@ func _create_checked_icon():
 	add_child(_checked_icon_node)
 
 func _create_close_icon():
+	if is_instance_valid(_close_icon_node):
+		return
 	_close_icon_node = FontIcon.new()
 	_close_icon_node.visible = false
 	_close_icon_node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -228,6 +229,8 @@ func _create_close_icon():
 	add_child(_close_icon_node)
 
 func _create_trailing_icon():
+	if is_instance_valid(_trailing_icon_node):
+		return
 	_trailing_icon_node = FontIcon.new()
 	_trailing_icon_node.visible = false
 	_trailing_icon_node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -493,6 +496,8 @@ func _update_icon():
 		_update_theme()
 
 func _update_checked_icon():
+	if chip_variant == ChipVariant.FILTER and button_pressed and not is_instance_valid(_checked_icon_node):
+		_create_checked_icon()
 	if not _checked_icon_node:
 		return
 	var spec = _get_size_spec()
@@ -519,6 +524,8 @@ func _animate_checked_icon_pop():
 	pop_tween.tween_property(_checked_icon_node, "scale", Vector2.ONE, M3Motion.OVERLAY)
 
 func _update_close_icon():
+	if chip_variant == ChipVariant.INPUT and not is_instance_valid(_close_icon_node):
+		_create_close_icon()
 	if not _close_icon_node:
 		return
 	var spec = _get_size_spec()
@@ -533,6 +540,8 @@ func _update_close_icon():
 		_update_theme()
 
 func _update_trailing_icon():
+	if chip_variant == ChipVariant.FILTER and not trailing_icon.is_empty() and not is_instance_valid(_trailing_icon_node):
+		_create_trailing_icon()
 	if not _trailing_icon_node:
 		return
 	var spec = _get_size_spec()

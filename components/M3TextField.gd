@@ -160,7 +160,6 @@ var _ready_called: bool = false
 var _cached_bg_sb: StyleBoxFlat
 var _cached_border_sb: StyleBoxFlat
 var _cached_patch_sb: StyleBoxFlat
-var _cached_focus_ring_sb: StyleBoxFlat
 var _cached_empty_normal: StyleBoxEmpty
 var _cached_empty_focus: StyleBoxEmpty
 var _cached_empty_readonly: StyleBoxEmpty
@@ -244,11 +243,6 @@ func _initialize_styleboxes():
 	_cached_patch_sb = StyleBoxFlat.new()
 	_cached_patch_sb.set_corner_radius_all(0)
 	_cached_patch_sb.anti_aliasing = false
-	
-	_cached_focus_ring_sb = StyleBoxFlat.new()
-	_cached_focus_ring_sb.bg_color = Color.TRANSPARENT
-	_cached_focus_ring_sb.anti_aliasing = true
-	_cached_focus_ring_sb.anti_aliasing_size = 1.0
 	
 	# Pooled StyleBoxEmpty instances for LineEdit margin overrides
 	# LineEdit only re-reads margins on new resource assignment, but we can
@@ -491,28 +485,6 @@ func _draw_outlined(rect: Rect2, border_color: Color, border_width: float):
 			)
 			_cached_patch_sb.bg_color = M3Theme.get_surface()
 			_cached_patch_sb.draw(get_canvas_item(), patch_rect)
-
-func _draw_focus_ring(rect: Rect2):
-	var ring_color = _get_accent()
-	var ring_width = M3Units.dp(1)
-	
-	M3Theme.configure_smooth_corners(_cached_focus_ring_sb, M3Units.dp(RADIUS))
-	_cached_focus_ring_sb.border_color = ring_color
-	_cached_focus_ring_sb.set_border_width_all(ring_width)
-	
-	if field_variant == Variant.FILLED:
-		# Ring around the filled area (top corners rounded only)
-		_cached_focus_ring_sb.corner_radius_top_left = M3Units.dpi(RADIUS)
-		_cached_focus_ring_sb.corner_radius_top_right = M3Units.dpi(RADIUS)
-		_cached_focus_ring_sb.corner_radius_bottom_left = 0
-		_cached_focus_ring_sb.corner_radius_bottom_right = 0
-	else:
-		# Ring around the outlined area (all corners rounded)
-		_cached_focus_ring_sb.set_corner_radius_all(M3Units.dpi(RADIUS))
-	
-	# Draw at the border edge (not grown outward) so the floating label patch
-	# covers the top portion and prevents overlap
-	_cached_focus_ring_sb.draw(get_canvas_item(), rect)
 
 func _update_bg_panel():
 	if not _bg_panel:
@@ -759,8 +731,6 @@ func _update_floating_label():
 		_stored_placeholder = ""
 	
 	_animate_label_float()
-	if _ready_called:
-		_update_layout()
 
 func _update_supporting_text():
 	if not _supporting_label:

@@ -188,7 +188,7 @@ func _reposition_open():
 ## engine's set_size clamp (control.cpp:1529) grows the sheet past the
 ## viewport — the failure mode this exists to surface early.
 func _report_content_budget(tag: String) -> void:
-	if not _sheet_container:
+	if not _sheet_container or not M3Debug.is_enabled():
 		return
 	var min_size := _sheet_container.get_combined_minimum_size()
 	var stamped := _sheet_container.size

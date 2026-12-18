@@ -173,6 +173,10 @@ enum BadgeAnchor { BUTTON, ICON }
 		badge_size_dp = max(1, value)
 		_cached_badge_size_px = max(1, M3Units.dp(badge_size_dp))
 		if _badge:
+			_badge.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
+		if _badge2:
+			_badge2.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
+		if _badge or _badge2:
 			_update_badge_position()
 
 @export var m3_tooltip_text: String = ""
@@ -245,7 +249,6 @@ func _ready():
 	_initialize_caches()
 	_create_icon()
 	_update_icon()  # Set icon visibility first
-	_create_badge()
 	_update_badge()
 	if auto_size_vertical:
 		size_flags_vertical = 0  # Don't expand vertically in containers
@@ -405,27 +408,35 @@ func _create_badge():
 	_badge.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
 	_badge.size = _badge.custom_minimum_size
 	add_child(_badge)
+	if not _badge.visibility_changed.is_connected(_update_badge_position):
+		_badge.visibility_changed.connect(_update_badge_position)
+
+func _create_badge2():
+	if is_instance_valid(_badge2):
+		return
+	_cached_badge_size_px = max(1, M3Units.dp(badge_size_dp))
 	_badge2 = M3Badge.new()
 	_badge2.name = "Badge2"
 	_badge2.z_index = 2
-	_badge2.custom_minimum_size = _badge.custom_minimum_size
-	_badge2.size = _badge.custom_minimum_size
+	_badge2.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
+	_badge2.size = _badge2.custom_minimum_size
 	add_child(_badge2)
-	# A ControllerIcons badge can become visible after a hot-plug event. Its
-	# initial hidden layout pass intentionally skipped positioning, so recompute
-	# both badge anchors whenever either visibility changes.
-	if not _badge.visibility_changed.is_connected(_update_badge_position):
-		_badge.visibility_changed.connect(_update_badge_position)
 	if not _badge2.visibility_changed.is_connected(_update_badge_position):
 		_badge2.visibility_changed.connect(_update_badge_position)
 
 func _update_badge():
-	if not _badge:
-		return
-	_badge.icon_font = badge_icon_font
-	_badge.icon_name = badge_icon_name
-	_badge2.icon_font = badge_icon_font
-	_badge2.icon_name = badge_icon_name_2
+	# Badges are optional: allocate each child on first actual use, not two
+	# hidden M3Badge trees for every button in the UI.
+	if not badge_icon_name.is_empty() and not is_instance_valid(_badge):
+		_create_badge()
+	if not badge_icon_name_2.is_empty() and not is_instance_valid(_badge2):
+		_create_badge2()
+	if _badge:
+		_badge.icon_font = badge_icon_font
+		_badge.icon_name = badge_icon_name
+	if _badge2:
+		_badge2.icon_font = badge_icon_font
+		_badge2.icon_name = badge_icon_name_2
 	_update_badge_position()
 
 func _update_badge_position():
@@ -813,18 +824,21 @@ func refresh_theme():
 	_update_theme()
 	if _badge:
 		_badge.refresh()
+	if _badge2:
 		_badge2.refresh()
 
 func refresh_scale() -> void:
 	_update_size()
-	if _badge:
+	if _badge or _badge2:
 		_cached_badge_size_px = max(1, M3Units.dp(badge_size_dp))
-		_badge.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
-		_badge.size = _badge.custom_minimum_size
-		_badge.refresh()
-		_badge2.custom_minimum_size = _badge.custom_minimum_size
-		_badge2.size = _badge.custom_minimum_size
-		_badge2.refresh()
+		if _badge:
+			_badge.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
+			_badge.size = _badge.custom_minimum_size
+			_badge.refresh()
+		if _badge2:
+			_badge2.custom_minimum_size = Vector2(_cached_badge_size_px, _cached_badge_size_px)
+			_badge2.size = _badge2.custom_minimum_size
+			_badge2.refresh()
 		_update_badge_position()
 	# Re-center icon/badge once layout settles: buttons whose pixel size didn't
 	# change never get NOTIFICATION_RESIZED, so without this the icon keeps the

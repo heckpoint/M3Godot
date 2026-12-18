@@ -49,7 +49,7 @@ enum Size { SMALL, LARGE }
 		if p_value == indeterminate:
 			return
 		indeterminate = p_value
-		set_process(indeterminate)
+		_update_processing()
 		queue_redraw()
 
 # ============================================
@@ -108,7 +108,14 @@ func _ready():
 	_endpoint_stylebox.set_border_width_all(0)
 	
 	refresh_theme()
-	set_process(indeterminate)
+	_update_processing()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		_update_processing()
+
+func _update_processing() -> void:
+	set_process(indeterminate and is_visible_in_tree())
 
 func _process(_delta: float):
 	if indeterminate:

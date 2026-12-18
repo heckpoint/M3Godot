@@ -353,6 +353,12 @@ var _media_content: Control = null
 
 var _headline_text_line: TextLine = null
 var _supporting_text_line: TextLine = null
+var _headline_metrics_signature: Array = []
+var _supporting_metrics_signature: Array = []
+var _headline_metrics_cache := Vector2.ZERO
+var _supporting_metrics_cache := Vector2.ZERO
+var _headline_shape_signature: Array = []
+var _supporting_shape_signature: Array = []
 
 var _media_container: MediaContainer
 
@@ -385,6 +391,7 @@ var _text_canvas_item: RID = RID()
 var _visual_layer: Control = null
 var _visual_layer_rid: RID = RID()
 var _base_visual_draw_index: int = 0
+var _applied_visual_draw_index: int = -2147483648
 var _visual_bg_canvas_item: RID = RID()
 var _visuals_position_synced: bool = false
 # Last transforms written to the visual RS items by sync_visual_transform().
@@ -606,6 +613,7 @@ func set_visual_layer(layer: Control) -> void:
 		_create_visual_layer_rs_items()
 	
 	_reparent_visual_items()
+	_apply_visual_draw_index()
 	_apply_visual_layer_opacity()
 	if _visual_layer and _visual_layer.is_inside_tree() and is_inside_tree():
 		sync_visual_transform()
@@ -623,6 +631,16 @@ func _reparent_visual_items() -> void:
 		RenderingServer.canvas_item_set_parent(_text_canvas_item, parent_rid)
 	if _focus_ring_canvas_item.is_valid():
 		RenderingServer.canvas_item_set_parent(_focus_ring_canvas_item, parent_rid)
+
+func _invalidate_visual_transform_cache() -> void:
+	# Pool reuse and RS recreation must force a fresh stamp even when the new
+	# slot happens to have the same geometry as the old one.
+	_has_grid_offset = false
+	_last_visual_transform = Transform2D()
+	_last_media_transform = Transform2D()
+	_last_stamped_media_bounds = Rect2()
+	_last_stamped_card_size = Vector2(-1.0, -1.0)
+	_last_stamped_rounding = -1.0
 
 func sync_visual_transform(recompute_offset: bool = false) -> void:
 	"""Sync visual RS item positions to the card's transform and focus scale.
@@ -718,6 +736,9 @@ func _apply_visual_draw_index() -> void:
 	# while focused. So only boost when on a layer.
 	var boost := 1000000 if (has_focus() and _uses_visual_layer()) else 0
 	var idx := _base_visual_draw_index + boost
+	if idx == _applied_visual_draw_index:
+		return
+	_applied_visual_draw_index = idx
 	if _visual_bg_canvas_item.is_valid():
 		RenderingServer.canvas_item_set_draw_index(_visual_bg_canvas_item, idx)
 	if _media_canvas_item.is_valid():
@@ -814,6 +835,10 @@ func _free_rs_items() -> void:
 	_frosted_applied = false
 	_headline_text_line = null
 	_supporting_text_line = null
+	_headline_metrics_signature = []
+	_supporting_metrics_signature = []
+	_headline_shape_signature = []
+	_supporting_shape_signature = []
 
 func _update_visual_items_visibility() -> void:
 	var base_visible := visible and is_inside_tree()
@@ -851,6 +876,8 @@ func _ensure_text_canvas_item(parent_rid: RID = RID()) -> void:
 	RenderingServer.canvas_item_set_draw_index(_text_canvas_item, 2)
 	RenderingServer.canvas_item_set_visible(_text_canvas_item, true)
 	RenderingServer.canvas_item_set_modulate(_text_canvas_item, Color(1.0, 1.0, 1.0, _visual_layer_opacity))
+	_applied_visual_draw_index = -2147483648
+	_apply_visual_draw_index()
 
 func _create_visual_layer_rs_items(parent_rid: RID = RID()) -> void:
 	"""Create the RS items used only when a visual layer is active."""
@@ -861,23 +888,34 @@ func _create_visual_layer_rs_items(parent_rid: RID = RID()) -> void:
 		RenderingServer.canvas_item_set_draw_index(_visual_bg_canvas_item, 0)
 		RenderingServer.canvas_item_set_visible(_visual_bg_canvas_item, true)
 	_ensure_text_canvas_item(target_parent)
+	_applied_visual_draw_index = -2147483648
+	_apply_visual_draw_index()
 
+
+func _ensure_focus_ring_canvas_item() -> RID:
+	if _focus_ring_canvas_item.is_valid():
+		return _focus_ring_canvas_item
+	var parent_rid := _visual_layer_rid if _visual_layer_rid.is_valid() else get_canvas_item()
+	_focus_ring_canvas_item = RenderingServer.canvas_item_create()
+	RenderingServer.canvas_item_set_parent(_focus_ring_canvas_item, parent_rid)
+	RenderingServer.canvas_item_set_transform(_focus_ring_canvas_item, _last_visual_transform if _uses_visual_layer() else Transform2D())
+	_applied_visual_draw_index = -2147483648
+	_apply_visual_draw_index()
+	_apply_visual_layer_opacity()
+	_update_visual_items_visibility()
+	return _focus_ring_canvas_item
 
 func _setup_rs_items() -> void:
 	_free_rs_items()
+	_invalidate_visual_transform_cache()
 	var parent_rid := _visual_layer_rid if _visual_layer_rid.is_valid() else get_canvas_item()
 	
-	# Media and focus ring are always needed.
+	# Media is always needed. The focus-overlay carrier is allocated only by
+	# subclasses that actually build a focus stack.
 	_media_canvas_item = RenderingServer.canvas_item_create()
 	RenderingServer.canvas_item_set_parent(_media_canvas_item, parent_rid)
 	RenderingServer.canvas_item_set_draw_index(_media_canvas_item, 1)
 	RenderingServer.canvas_item_set_visible(_media_canvas_item, true)
-	
-	_focus_ring_canvas_item = RenderingServer.canvas_item_create()
-	RenderingServer.canvas_item_set_parent(_focus_ring_canvas_item, parent_rid)
-	RenderingServer.canvas_item_set_draw_index(_focus_ring_canvas_item, 3)
-	# Carrier for focus overlays; always visible (placeholders hide it).
-	RenderingServer.canvas_item_set_visible(_focus_ring_canvas_item, true)
 	
 	# Visual-layer background and text are only used when a visual layer is active.
 	# This avoids creating RS items for cards that never use the overflow layer,
@@ -889,6 +927,8 @@ func _setup_rs_items() -> void:
 	
 	_visuals_position_synced = false
 	_applied_text_bounds = Rect2()
+	_applied_visual_draw_index = -2147483648
+	_apply_visual_draw_index()
 	_apply_visual_layer_opacity()
 
 
@@ -898,7 +938,7 @@ func _enter_tree():
 	_visuals_position_synced = false
 	_has_grid_offset = false
 	var missing := false
-	if not _media_canvas_item.is_valid() or not _focus_ring_canvas_item.is_valid():
+	if not _media_canvas_item.is_valid():
 		missing = true
 	if _uses_visual_layer() and (not _visual_bg_canvas_item.is_valid() or not _text_canvas_item.is_valid()):
 		missing = true
@@ -940,8 +980,6 @@ func _initialize_styleboxes():
 	M3Theme.configure_smooth_corners(_cached_stylebox, 0.0)
 	_cached_stylebox.set_border_width_all(0)
 
-	_rounded_media_material = ShaderMaterial.new()
-	_rounded_media_material.shader = RoundedMediaShader
 
 func _rebuild_layout():
 	_reset_text_scroll()
@@ -963,6 +1001,10 @@ func _rebuild_layout():
 	_applied_text_focused = not text_focused
 	_applied_headline_scroll_offset = 0.0
 	_applied_supporting_scroll_offset = 0.0
+	_headline_metrics_signature = []
+	_supporting_metrics_signature = []
+	_headline_shape_signature = []
+	_supporting_shape_signature = []
 	_last_media_min_x = -1.0
 	_last_media_min_y = -1.0
 	_last_media_pos_x = -1.0
@@ -1157,6 +1199,8 @@ func _ensure_bg_canvas_item() -> void:
 	RenderingServer.canvas_item_set_draw_index(_visual_bg_canvas_item, 0)
 	RenderingServer.canvas_item_set_visible(_visual_bg_canvas_item, true)
 	RenderingServer.canvas_item_set_modulate(_visual_bg_canvas_item, Color(1.0, 1.0, 1.0, _visual_layer_opacity))
+	_applied_visual_draw_index = -2147483648
+	_apply_visual_draw_index()
 
 func _apply_frosted_material() -> void:
 	var want := M3Theme.frosted_look and show_background
@@ -1214,6 +1258,9 @@ func _draw_default_media():
 	var radius := int(round(card_rounding_ratio * min(media_size.x, media_size.y) / 2.0))
 	var tex_size := Vector2(media_texture.get_width(), media_texture.get_height())
 	var uv := _compute_cover_uv(media_size, tex_size)
+	if not _rounded_media_material:
+		_rounded_media_material = ShaderMaterial.new()
+		_rounded_media_material.shader = RoundedMediaShader
 	_rounded_media_material.set_shader_parameter("game_texture", media_texture)
 	_rounded_media_material.set_shader_parameter("card_size", media_size)
 	_rounded_media_material.set_shader_parameter("corner_radius_pixels", float(radius))
@@ -1422,9 +1469,15 @@ func _update_text() -> void:
 	# Overflow is measured from the untrimmed source string, independently for
 	# each visible line. _sync_text_scroll resets offsets before the cache check
 	# whenever zoom, fonts, content, or focus change the required distances.
-	var headline_metrics := _get_text_scroll_metrics(headline, headline_font, headline_size, inner_w, has_headline)
-	var supporting_metrics := _get_text_scroll_metrics(supporting_text, supporting_font, supporting_size, inner_w, has_supporting)
-	_sync_text_scroll(headline_metrics, supporting_metrics)
+	var headline_metrics_sig := [headline, headline_font, headline_size, inner_w, has_headline, scroll_truncated_text, text_focused, show_text_margin]
+	if headline_metrics_sig != _headline_metrics_signature:
+		_headline_metrics_signature = headline_metrics_sig
+		_headline_metrics_cache = _get_text_scroll_metrics(headline, headline_font, headline_size, inner_w, has_headline)
+	var supporting_metrics_sig := [supporting_text, supporting_font, supporting_size, inner_w, has_supporting, scroll_truncated_text, text_focused, show_text_margin]
+	if supporting_metrics_sig != _supporting_metrics_signature:
+		_supporting_metrics_signature = supporting_metrics_sig
+		_supporting_metrics_cache = _get_text_scroll_metrics(supporting_text, supporting_font, supporting_size, inner_w, has_supporting)
+	_sync_text_scroll(_headline_metrics_cache, _supporting_metrics_cache)
 	var scroll_headline := _headline_scroll_cycle > 0.0
 	var scroll_supporting := _supporting_scroll_cycle > 0.0
 
@@ -1519,14 +1572,17 @@ func _update_text() -> void:
 		var headline_origin := Vector2(inner_x + _headline_scroll_offset, headline_y)
 		var line_align := HORIZONTAL_ALIGNMENT_LEFT if scroll_headline else h_align
 		if use_text_line:
-			if _headline_text_line == null:
-				_headline_text_line = TextLine.new()
-			else:
-				_headline_text_line.clear()
-			_headline_text_line.add_string(headline, headline_font, headline_size)
-			_headline_text_line.set_width(-1.0 if scroll_headline else inner_w)
-			_headline_text_line.set_horizontal_alignment(line_align)
-			_headline_text_line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if scroll_headline else TextServer.OVERRUN_TRIM_ELLIPSIS
+			var shape_signature := [headline, headline_font, headline_size, line_align, scroll_headline, -1.0 if scroll_headline else inner_w]
+			if shape_signature != _headline_shape_signature:
+				_headline_shape_signature = shape_signature
+				if _headline_text_line == null:
+					_headline_text_line = TextLine.new()
+				else:
+					_headline_text_line.clear()
+				_headline_text_line.add_string(headline, headline_font, headline_size)
+				_headline_text_line.set_width(-1.0 if scroll_headline else inner_w)
+				_headline_text_line.set_horizontal_alignment(line_align)
+				_headline_text_line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if scroll_headline else TextServer.OVERRUN_TRIM_ELLIPSIS
 			if needs_shadow:
 				_headline_text_line.draw(_text_canvas_item, headline_origin + shadow_offset, shadow_color)
 			_headline_text_line.draw(_text_canvas_item, headline_origin, font_color)
@@ -1558,14 +1614,17 @@ func _update_text() -> void:
 		var supporting_origin := Vector2(inner_x + _supporting_scroll_offset, supporting_y)
 		var line_align := HORIZONTAL_ALIGNMENT_LEFT if scroll_supporting else h_align
 		if use_text_line:
-			if _supporting_text_line == null:
-				_supporting_text_line = TextLine.new()
-			else:
-				_supporting_text_line.clear()
-			_supporting_text_line.add_string(supporting_text, supporting_font, supporting_size)
-			_supporting_text_line.set_width(-1.0 if scroll_supporting else inner_w)
-			_supporting_text_line.set_horizontal_alignment(line_align)
-			_supporting_text_line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if scroll_supporting else TextServer.OVERRUN_TRIM_ELLIPSIS
+			var shape_signature := [supporting_text, supporting_font, supporting_size, line_align, scroll_supporting, -1.0 if scroll_supporting else inner_w]
+			if shape_signature != _supporting_shape_signature:
+				_supporting_shape_signature = shape_signature
+				if _supporting_text_line == null:
+					_supporting_text_line = TextLine.new()
+				else:
+					_supporting_text_line.clear()
+				_supporting_text_line.add_string(supporting_text, supporting_font, supporting_size)
+				_supporting_text_line.set_width(-1.0 if scroll_supporting else inner_w)
+				_supporting_text_line.set_horizontal_alignment(line_align)
+				_supporting_text_line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if scroll_supporting else TextServer.OVERRUN_TRIM_ELLIPSIS
 			_supporting_text_line.draw(_text_canvas_item, supporting_origin, supporting_color)
 			if scroll_supporting:
 				_supporting_text_line.draw(_text_canvas_item, supporting_origin + Vector2(_supporting_scroll_cycle, 0.0), supporting_color)
@@ -1694,6 +1753,10 @@ func refresh_theme():
 	# current font metrics and alignment instead of retaining stale draw commands.
 	_applied_headline_size_dp = -1.0
 	_applied_supporting_size_dp = -1.0
+	_headline_metrics_signature = []
+	_supporting_metrics_signature = []
+	_headline_shape_signature = []
+	_supporting_shape_signature = []
 	_update_text()
 	if _is_placeholder:
 		# Raw RenderingServer canvas items do not repaint with queue_redraw().

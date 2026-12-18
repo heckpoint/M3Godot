@@ -337,6 +337,30 @@ func _update_selected_text():
 # PUBLIC API (mirrors native OptionButton)
 # ============================================
 
+## Replace all items and measure once. Entries may be Strings, ItemData, or
+## Dictionaries: {text, id?, icon?, disabled?}. Selection is cleared as with
+## clear_items(); callers can assign selected/selection after this returns.
+func set_items(items: Array) -> void:
+	_items.clear()
+	_chosen_item_indices.clear()
+	for entry in items:
+		if entry is ItemData:
+			_items.append(entry)
+		elif entry is Dictionary:
+			var requested_id := int(entry.get("id", -1))
+			var item_id := requested_id if requested_id >= 0 else _items.size()
+			_items.append(ItemData.new(
+				str(entry.get("text", entry.get("label", ""))),
+				item_id,
+				str(entry.get("icon", "")),
+				bool(entry.get("disabled", false))
+			))
+		else:
+			_items.append(ItemData.new(str(entry), _items.size()))
+	_update_selected_text()
+	if fit_to_longest_item:
+		_update_minimum_size()
+
 func add_item(label: String, id: int = -1):
 	var item_id = id if id >= 0 else _items.size()
 	_items.append(ItemData.new(label, item_id))

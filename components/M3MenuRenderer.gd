@@ -223,7 +223,6 @@ func _animate_popup() -> void:
 		_popup_tween.tween_property(node, "modulate:a", 1.0, M3Motion.OVERLAY * 0.6).set_delay(M3Motion.ITEM_STAGGER * i)
 
 func dismiss():
-	print("[RatioDiag] renderer dismiss (activated_this_open=%s)" % _activated_this_open)
 	visible = false
 	dismissed.emit()
 
@@ -891,12 +890,10 @@ func _activate_focused():
 		return
 	for i in range(_item_nodes.size()):
 		if _item_nodes[i] == focused:
-			print("[RatioDiag] item activate via focus nav index=%d" % i)
 			_activate_item(i)
 			return
 
 func _on_item_node_pressed(index: int) -> void:
-	print("[RatioDiag] item node pressed (mouse/button) index=%d" % index)
 	_activate_item(index)
 
 func _activate_item(index: int):
@@ -926,7 +923,6 @@ func _activate_item(index: int):
 		_update_item_checkmark(index)
 
 	_activated_this_open = true
-	print("[RatioDiag] renderer activate idx=%d text='%s' checkable=%s callback_valid=%s" % [index, item.text, item.checkable, item.callback.is_valid()])
 	if item.callback.is_valid():
 		item.callback.call()
 	

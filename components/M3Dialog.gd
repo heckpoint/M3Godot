@@ -544,6 +544,7 @@ func _rebuild_layout():
 			btn.pressed.disconnect(c.callable)
 		if btn.get_parent():
 			btn.get_parent().remove_child(btn)
+		btn.queue_free()
 	_actions.clear()
 	
 	for child in _dialog_container.get_children():
@@ -900,7 +901,7 @@ func _measure_min_height(node: Control, width: float) -> float:
 ## Content-sized mode is exempt: its labels report garbage minimums until the
 ## first layout pass, and growth past the stamp is structurally impossible.
 func _report_content_budget(tag: String) -> void:
-	if _is_content_sized():
+	if _is_content_sized() or not M3Debug.is_enabled():
 		return
 	if not is_instance_valid(_vbox) or _fixed_size_px == Vector2.ZERO:
 		return
