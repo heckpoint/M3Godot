@@ -171,6 +171,9 @@ func _init():
 	super._init()
 	overlay_type = "tooltip"
 	overlay_layer = 110
+	# Tooltips are passive visual affordances, not modal overlays. Participating
+	# in the dismiss stack suppresses controller input in the UI beneath them.
+	participates_in_dismiss_stack = false
 
 func _ready():
 	super._ready()
